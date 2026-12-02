@@ -28,12 +28,12 @@ The profile name is the last path segment of its URL, so `https://example.com/pr
 
 ```bash
 git clone https://github.com/nyg/profile-availability.git ~/.local/opt/profile-availability
-mkdir -p ~/.config/profile-availability
-cp ~/.local/opt/profile-availability/config.example.toml ~/.config/profile-availability/config.toml
-chmod 600 ~/.config/profile-availability/config.toml
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/profile-availability"
+cp ~/.local/opt/profile-availability/config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/profile-availability/config.toml"
+chmod 600 "${XDG_CONFIG_HOME:-$HOME/.config}/profile-availability/config.toml"
 ```
 
-Edit `~/.config/profile-availability/config.toml`, then create the `.venv` and start the checker in the foreground:
+Edit the copied `config.toml`, then create the `.venv` and start the checker in the foreground:
 
 ```bash
 cd ~/.local/opt/profile-availability
@@ -49,7 +49,7 @@ On `SIGTERM` the checker closes Chrome before exiting, even in the middle of a r
 make install-service
 ```
 
-This installs `requirements.txt` into the `.venv` and installs and starts a systemd user service. The checker then starts at boot, without a login (the target enables lingering for your user), and restarts if it crashes. Its output goes to the journal.
+This installs `requirements.txt` into the `.venv` and installs and starts a systemd user service. The checker then starts at boot, without a login (the target enables lingering for your user), and restarts if it crashes. It uses the XDG directories of the shell that ran `make install-service`, since the systemd user manager sets none. Its output goes to the journal.
 
 `make status`, `make logs`, `make restart` and `make stop` manage it, and `make uninstall-service` removes it. To update, `git pull`, then `make install-service` again: it rebuilds the `.venv` with pyenv's current `python3`, reinstalls the requirements and restarts the service. Do the same after changing pyenv's Python version, before removing the old one, since the `.venv` links to the exact version it was built with.
 
