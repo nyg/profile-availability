@@ -2,6 +2,8 @@
 Description=Profile availability checker
 
 [Service]
+# The user manager has no XDG variables, so the service gets those of the shell that installed it.
+Environment="XDG_CONFIG_HOME=@CONFIG_HOME@" "XDG_DATA_HOME=@DATA_HOME@" "XDG_STATE_HOME=@STATE_HOME@"
 # SeleniumBase writes downloaded_files/ into the working directory, so keep it out of the checkout.
 WorkingDirectory=@STATE_DIR@
 ExecStart=@CHECKOUT@/.venv/bin/python @CHECKOUT@/profile-availability.py

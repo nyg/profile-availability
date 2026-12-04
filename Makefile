@@ -1,8 +1,11 @@
 .PHONY: install install-service uninstall-service start stop restart status logs
 
 SERVICE := profile-availability
-UNIT_DIR := $(if $(XDG_CONFIG_HOME),$(XDG_CONFIG_HOME),$(HOME)/.config)/systemd/user
-STATE_DIR := $(if $(XDG_STATE_HOME),$(XDG_STATE_HOME),$(HOME)/.local/state)/$(SERVICE)
+CONFIG_HOME := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)
+DATA_HOME := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+STATE_HOME := $(or $(XDG_STATE_HOME),$(HOME)/.local/state)
+UNIT_DIR := $(CONFIG_HOME)/systemd/user
+STATE_DIR := $(STATE_HOME)/$(SERVICE)
 PYTHON ?= $(shell pyenv which python3 2>/dev/null)
 
 install:
@@ -13,7 +16,9 @@ install:
 
 install-service: install
 	mkdir -p $(UNIT_DIR) $(STATE_DIR)
-	sed -e 's|@CHECKOUT@|$(CURDIR)|g' -e 's|@STATE_DIR@|$(STATE_DIR)|g' deploy/$(SERVICE).service > $(UNIT_DIR)/$(SERVICE).service
+	sed -e 's|@CHECKOUT@|$(CURDIR)|g' -e 's|@STATE_DIR@|$(STATE_DIR)|g' \
+		-e 's|@CONFIG_HOME@|$(CONFIG_HOME)|g' -e 's|@DATA_HOME@|$(DATA_HOME)|g' -e 's|@STATE_HOME@|$(STATE_HOME)|g' \
+		deploy/$(SERVICE).service > $(UNIT_DIR)/$(SERVICE).service
 	systemctl --user daemon-reload
 	systemctl --user enable $(SERVICE)
 	systemctl --user restart $(SERVICE)
