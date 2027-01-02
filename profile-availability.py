@@ -32,6 +32,7 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / APP_NAME
 SCREENSHOT_DIR = STATE_DIR / "screenshots"
 DEBUG_DIR = STATE_DIR / "debug"
+BROWSER_PROFILE_DIR = STATE_DIR / "browser"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 RESEND_ENDPOINT = "https://api.resend.com/emails"
 MAIL_TIMEOUT = 30
@@ -359,7 +360,8 @@ def report_error(profile: str, error: Exception) -> None:
 
 
 async def run_checks(config: Config) -> None:
-    browser: Browser = await cdp_driver.start_async(ad_block=True)
+    BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    browser: Browser = await cdp_driver.start_async(ad_block=True, user_data_dir=BROWSER_PROFILE_DIR)
     changes: list[Change] = []
     try:
         tab: Tab = await browser.get("about:blank")

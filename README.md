@@ -88,6 +88,7 @@ After each round the checker sends one email listing every profile whose status 
 | `$XDG_DATA_HOME/profile-availability/<profile>.errors.txt` | One line per failed check |
 | `$XDG_STATE_HOME/profile-availability/screenshots/` | Full-page PNG each time a profile comes online |
 | `$XDG_STATE_HOME/profile-availability/debug/` | Page source saved on each failed check, unless the page did not load |
+| `$XDG_STATE_HOME/profile-availability/browser/` | Chrome's user-data dir, reused each round so cookies and any bot-management clearance persist |
 
 `XDG_DATA_HOME` defaults to `~/.local/share` and `XDG_STATE_HOME` to `~/.local/state`.
 
