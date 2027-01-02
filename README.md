@@ -1,6 +1,6 @@
 # profile-availability
 
-Watches a list of profile pages and records when each one goes online or offline. A profile counts as offline while its page shows a text you configure, and as online otherwise. Every change is appended to a per-profile log along with the profile's location, a screenshot is captured when a profile comes online, and each round's changes can be emailed through [Resend](https://resend.com).
+Watches a list of profile pages and records when each one goes online or offline. A profile counts as offline while its page shows a text you configure, and as online otherwise. Every change is appended to a per-profile log along with the profile's location, a screenshot is captured when a profile comes online, and each round's changes and errors can be emailed through [Resend](https://resend.com).
 
 Nothing about the watched site is hardcoded: the URLs, the offline text, the selectors and the optional disclaimer page all live in the config file.
 
@@ -78,6 +78,14 @@ The file holds the Resend API key, so keep it private (`chmod 600`) and outside 
 
 After each round the checker sends one email listing every profile whose status differs from the last recorded one, including profiles checked for the first time. The subject is always `Profile availability summary`, and the body gives each change with its time and, when found, the location. A round without changes sends nothing. A failed send is logged as `MAIL ERROR` and does not interrupt the checks.
 
+Errors go out in a separate email with the subject `Profile availability errors`, one per round at most. It lists:
+
+- each profile that could not be checked
+- `checker`, when Chrome does not start or the checker crashes
+- `email`, when the summary email could not be sent
+
+An error that repeats round after round is emailed once, and again only if its text changes or if it comes back after a round without it. When the error email itself cannot be sent, for example without network access, the next round tries again if the error is still there. A missing or invalid config file is only logged.
+
 `resend.from` must be an address on a domain you verified at [resend.com/domains](https://resend.com/domains). Without one, use `onboarding@resend.dev`: it only delivers to the email address of your Resend account.
 
 ## Files
@@ -88,6 +96,7 @@ After each round the checker sends one email listing every profile whose status 
 | `$XDG_DATA_HOME/profile-availability/<profile>.errors.txt` | One line per failed check |
 | `$XDG_STATE_HOME/profile-availability/screenshots/` | Full-page PNG each time a profile comes online |
 | `$XDG_STATE_HOME/profile-availability/debug/` | Page source saved on each failed check, unless the page did not load |
+| `$XDG_STATE_HOME/profile-availability/reported-errors.json` | Errors already emailed and still occurring |
 | `$XDG_STATE_HOME/profile-availability/browser/` | Chrome's user-data dir, reused each round so cookies and any bot-management clearance persist |
 
 `XDG_DATA_HOME` defaults to `~/.local/share` and `XDG_STATE_HOME` to `~/.local/state`.
