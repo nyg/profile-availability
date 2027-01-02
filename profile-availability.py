@@ -33,10 +33,12 @@ STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
 SCREENSHOT_DIR = STATE_DIR / "screenshots"
 DEBUG_DIR = STATE_DIR / "debug"
 BROWSER_PROFILE_DIR = STATE_DIR / "browser"
+REPORTED_ERRORS_FILE = STATE_DIR / "reported-errors.json"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 RESEND_ENDPOINT = "https://api.resend.com/emails"
 MAIL_TIMEOUT = 30
 MAIL_SUBJECT = "Profile availability summary"
+ERROR_MAIL_SUBJECT = "Profile availability errors"
 CHROME_ERROR_URL = "chrome-error://"
 
 
@@ -83,6 +85,13 @@ class Change:
     previous: str | None
     status: str
     location: str | None
+    time: datetime
+
+
+@dataclass(frozen=True)
+class Failure:
+    source: str
+    error: str
     time: datetime
 
 
@@ -168,14 +177,52 @@ def change_html(change: Change) -> str:
     return f"<p>{text}</p>"
 
 
-async def notify_changes(mailer: Mailer | None, changes: list[Change]) -> None:
-    if mailer is None or not changes:
-        return
-    body = "".join(change_html(change) for change in changes)
+def failure_html(failure: Failure) -> str:
+    return (
+        f"<p><b>{html.escape(failure.source)}</b> failed at {failure.time:%Y-%m-%d %H:%M:%S}: "
+        f"{html.escape(failure.error)}</p>"
+    )
+
+
+def failure_from(source: str, error: Exception) -> Failure:
+    return Failure(source, re.sub(r"\s+", " ", f"{type(error).__name__}: {error}").strip(), datetime.now())
+
+
+async def deliver(mailer: Mailer, subject: str, body: str) -> Failure | None:
     try:
-        await asyncio.to_thread(send_mail, mailer, MAIL_SUBJECT, body)
+        await asyncio.to_thread(send_mail, mailer, subject, body)
     except Exception as e:
         print(f"{datetime.now():%Y-%m-%d %H:%M:%S} MAIL ERROR: {e}", file=sys.stderr)
+        return failure_from("email", e)
+    return None
+
+
+async def notify_changes(mailer: Mailer | None, changes: list[Change]) -> Failure | None:
+    if mailer is None or not changes:
+        return None
+    return await deliver(mailer, MAIL_SUBJECT, "".join(change_html(change) for change in changes))
+
+
+def load_reported_errors() -> dict[str, str]:
+    with suppress(OSError, ValueError):
+        return json.loads(REPORTED_ERRORS_FILE.read_text(encoding="utf-8"))
+    return {}
+
+
+def save_reported_errors(failures: list[Failure]) -> None:
+    REPORTED_ERRORS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    errors = {failure.source: failure.error for failure in failures}
+    REPORTED_ERRORS_FILE.write_text(json.dumps(errors), encoding="utf-8")
+
+
+async def notify_failures(mailer: Mailer | None, failures: list[Failure]) -> None:
+    if mailer is None:
+        return
+    reported = load_reported_errors()
+    new = [failure for failure in failures if reported.get(failure.source) != failure.error]
+    if new and await deliver(mailer, ERROR_MAIL_SUBJECT, "".join(failure_html(failure) for failure in new)):
+        failures = [failure for failure in failures if failure not in new]
+    save_reported_errors(failures)
 
 
 def profile_from_url(url: str) -> str:
@@ -333,7 +380,7 @@ async def check_status(tab: Tab, site: Site, url: str) -> str:
     return "online"
 
 
-async def check_profile(tab: Tab, site: Site, url: str) -> Change | None:
+async def check_profile(tab: Tab, site: Site, url: str) -> Change | Failure | None:
     profile = profile_from_url(url)
     try:
         status = await check_status(tab, site, url)
@@ -347,31 +394,37 @@ async def check_profile(tab: Tab, site: Site, url: str) -> Change | None:
         print(f"{now:%Y-%m-%d %H:%M:%S} {profile} → {status}{where}")
         return Change(profile, previous, status, location, now) if previous != status else None
     except PageLoadError as e:
-        report_error(profile, e)
+        return report_error(profile, e)
     except Exception as e:
         await save_debug(tab, profile)
-        report_error(profile, e)
-    return None
+        return report_error(profile, e)
 
 
-def report_error(profile: str, error: Exception) -> None:
+def report_error(profile: str, error: Exception) -> Failure:
     write_error(profile, error)
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {profile} → ERROR: {error}", file=sys.stderr)
+    return failure_from(profile, error)
 
 
 async def run_checks(config: Config) -> None:
     BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     browser: Browser = await cdp_driver.start_async(ad_block=True, user_data_dir=BROWSER_PROFILE_DIR)
     changes: list[Change] = []
+    failures: list[Failure] = []
     try:
         tab: Tab = await browser.get("about:blank")
         for url in config.urls:
-            if change := await check_profile(tab, config.site, url):
-                changes.append(change)
+            result = await check_profile(tab, config.site, url)
+            if isinstance(result, Change):
+                changes.append(result)
+            elif isinstance(result, Failure):
+                failures.append(result)
             await tab.sleep(5)
     finally:
         browser.stop()
-    await notify_changes(config.mailer, changes)
+    if failure := await notify_changes(config.mailer, changes):
+        failures.append(failure)
+    await notify_failures(config.mailer, failures)
 
 
 async def main() -> None:
@@ -379,7 +432,11 @@ async def main() -> None:
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     with suppress(asyncio.CancelledError):
         while True:
-            await run_checks(config)
+            try:
+                await run_checks(config)
+            except Exception as e:
+                await notify_failures(config.mailer, [failure_from("checker", e)])
+                raise
             await asyncio.sleep(CHECK_INTERVAL)
 
 
